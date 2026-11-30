@@ -1,0 +1,2 @@
+federated.fedprox_mu,num_clients,test_size_per_client,fedprox_mae,fedprox_rmse,fedprox_mape,fedprox_train_seconds,fedprox_payload_mib,seconds
+0.0001,100,652,0.17346137620140595,0.28333139504055277,90.58148809724415,156.95,10.329,158.7
