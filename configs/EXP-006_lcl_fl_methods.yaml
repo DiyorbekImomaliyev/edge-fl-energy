@@ -1,5 +1,6 @@
 # Six federated methods side by side on 100 Low Carbon London homes (the homes and period of EXP-002).
 # Everything except the three new settings under `federated` is unchanged from EXP-002.
+# The three new settings were chosen on the London validation period (experiments/EXP-006_lcl_fl_methods/tuning).
 experiment:
   id: EXP-006
   name: lcl_fl_methods
@@ -34,9 +35,9 @@ federated:
   rounds: 30
   local_epochs: 5
   finetune_epochs: 3
-  fedprox_mu: 0.01           # FedProx: strength of the pull towards the global model
-  server_momentum: 0.9       # FedAvgM: how much of the earlier rounds' direction the server keeps
-  server_learning_rate: 0.01 # FedAdam: step size of the server
+  fedprox_mu: 0.0001         # FedProx: strength of the pull towards the global model
+  server_momentum: 0.5       # FedAvgM: how much of the earlier rounds' direction the server keeps
+  server_learning_rate: 0.03 # FedAdam: step size of the server
 
 baselines:
   local_epochs: 20
