@@ -84,7 +84,10 @@ def test_federated_comparison_is_repeatable():
     pytest.importorskip("torch")
     from src.pipeline import run
 
-    assert run(small_federated_config()) == run(small_federated_config())
+    def without_timings(metrics: dict) -> dict:
+        return {key: value for key, value in metrics.items() if not key.endswith("_train_seconds")}
+
+    assert without_timings(run(small_federated_config())) == without_timings(run(small_federated_config()))
 
 
 def test_fedavg_changes_the_global_model_and_samples_clients():
@@ -171,7 +174,7 @@ def test_federated_comparison_rejects_unknown_approaches():
     from src.pipeline import run
 
     config = small_federated_config()
-    config["approaches"] = ["fedprox"]
+    config["approaches"] = ["fedmagic"]
     with pytest.raises(ValueError):
         run(config)
 
@@ -206,3 +209,63 @@ def test_clustered_fedavg_reports_scores_and_keeps_other_approaches_unchanged():
     assert np.isfinite(with_clusters["fedavg_clustered_mae"])
     assert np.isfinite(with_clusters["fedavg_clustered_finetuned_rmse"])
     assert sum(int(size) for size in with_clusters["cluster_sizes"].split("/")) == 6
+
+
+def test_other_federated_methods_run_and_leave_the_default_approaches_unchanged():
+    pytest.importorskip("torch")
+    from src.federated.comparison import APPROACHES, EXTRA_APPROACHES
+    from src.pipeline import run
+
+    base = run(small_federated_config())
+    config = small_federated_config()
+    config["approaches"] = [*APPROACHES, *EXTRA_APPROACHES]
+    metrics = run(config)
+    for approach in APPROACHES:
+        assert metrics[f"{approach}_rmse"] == base[f"{approach}_rmse"]
+    for approach in EXTRA_APPROACHES:
+        assert np.isfinite(metrics[f"{approach}_rmse"])
+        assert metrics[f"{approach}_mae"] <= metrics[f"{approach}_rmse"]
+    assert metrics["scaffold_payload_mib"] == pytest.approx(2 * metrics["fedavg_payload_mib"], rel=1e-3)
+    assert metrics["fedper_payload_mib"] <= metrics["fedavg_payload_mib"]
+
+
+def test_fedavgm_without_momentum_and_fedprox_without_penalty_equal_fedavg():
+    pytest.importorskip("torch")
+    from src.pipeline import run
+
+    config = small_federated_config()
+    config["approaches"] = ["fedavg", "fedavgm", "fedprox"]
+    config["federated"].update(server_momentum=0.0, fedprox_mu=0.0)
+    metrics = run(config)
+    assert metrics["fedavgm_rmse"] == pytest.approx(metrics["fedavg_rmse"], rel=1e-5)
+    assert metrics["fedprox_rmse"] == pytest.approx(metrics["fedavg_rmse"], rel=1e-5)
+
+
+def test_fedprox_penalty_keeps_weights_closer_to_the_start():
+    torch = pytest.importorskip("torch")
+    from src.models.lstm import LSTMForecaster, train_epochs
+
+    rng = np.random.default_rng(0)
+    inputs, targets = rng.random((64, 6)), rng.random(64)
+
+    def distance_moved(mu: float) -> float:
+        torch.manual_seed(0)
+        model = LSTMForecaster(hidden_size=4)
+        before = [weight.detach().clone() for weight in model.parameters()]
+        train_epochs(model, inputs, targets, 5, 0.01, 16, torch.Generator().manual_seed(0), proximal_mu=mu)
+        return float(sum(((weight.detach() - start) ** 2).sum() for weight, start in zip(model.parameters(), before)))
+
+    assert distance_moved(10.0) < distance_moved(0.0)
+
+
+def test_head_only_training_leaves_the_lstm_layers_unchanged():
+    torch = pytest.importorskip("torch")
+    from src.models.lstm import LSTMForecaster, train_epochs
+
+    rng = np.random.default_rng(0)
+    model = LSTMForecaster(hidden_size=4)
+    before = {name: tensor.clone() for name, tensor in model.state_dict().items()}
+    train_epochs(model, rng.random((32, 6)), rng.random(32), 2, 0.01, 16, torch.Generator().manual_seed(0), head_only=True)
+    after = model.state_dict()
+    assert all(torch.equal(before[name], after[name]) for name in before if name.startswith("lstm."))
+    assert not torch.equal(before["head.weight"], after["head.weight"])

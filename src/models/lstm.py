@@ -26,11 +26,23 @@ def train_epochs(
     learning_rate: float,
     batch_size: int,
     generator: torch.Generator,
+    proximal_mu: float = 0.0,
+    head_only: bool = False,
+    gradient_shift: list[torch.Tensor] | None = None,
 ) -> None:
-    """Train `model` in place with Adam and mean squared error."""
+    """Train `model` in place with Adam and mean squared error.
+
+    - `proximal_mu` above 0 adds the FedProx penalty (mu / 2) * ||weights - starting weights||^2
+      to the loss, which keeps the model close to the weights it had when this call began.
+    - `head_only` trains the last (linear) layer only and leaves the LSTM layers as they are.
+    - `gradient_shift` (one tensor per model weight) is added to every batch gradient before the
+      optimiser step. SCAFFOLD uses it to correct a client's drift away from the other clients.
+    """
     x = torch.as_tensor(inputs, dtype=torch.float32)
     y = torch.as_tensor(targets, dtype=torch.float32)
-    optimiser = torch.optim.Adam(model.parameters(), lr=learning_rate)
+    trained = list(model.head.parameters()) if head_only else list(model.parameters())
+    optimiser = torch.optim.Adam(trained, lr=learning_rate)
+    start_weights = [weight.detach().clone() for weight in trained] if proximal_mu > 0 else None
     loss_fn = nn.MSELoss()
     model.train()
     for _ in range(epochs):
@@ -38,7 +50,14 @@ def train_epochs(
         for start in range(0, len(x), batch_size):
             batch = order[start : start + batch_size]
             optimiser.zero_grad()
-            loss_fn(model(x[batch]), y[batch]).backward()
+            loss = loss_fn(model(x[batch]), y[batch])
+            if start_weights is not None:
+                distance = sum(((weight - start) ** 2).sum() for weight, start in zip(trained, start_weights))
+                loss = loss + 0.5 * proximal_mu * distance
+            loss.backward()
+            if gradient_shift is not None:
+                for weight, shift in zip(trained, gradient_shift):
+                    weight.grad.add_(shift)
             optimiser.step()
 
 
@@ -47,3 +66,17 @@ def predict(model: LSTMForecaster, inputs: np.ndarray) -> np.ndarray:
     model.eval()
     with torch.no_grad():
         return model(torch.as_tensor(inputs, dtype=torch.float32)).numpy().astype(float)
+
+
+def mean_gradient(model: LSTMForecaster, inputs: np.ndarray, targets: np.ndarray, batch_size: int = 1024) -> list[torch.Tensor]:
+    """Return the gradient of the mean squared error over all the given samples, one tensor per model weight."""
+    x = torch.as_tensor(inputs, dtype=torch.float32)
+    y = torch.as_tensor(targets, dtype=torch.float32)
+    loss_fn = nn.MSELoss(reduction="sum")
+    model.train()
+    model.zero_grad()
+    for start in range(0, len(x), batch_size):
+        loss_fn(model(x[start : start + batch_size]), y[start : start + batch_size]).backward()
+    gradient = [weight.grad.detach().clone() / len(x) for weight in model.parameters()]
+    model.zero_grad()
+    return gradient
