@@ -1,0 +1,9 @@
+{
+  "experiment_id": "EXP-009",
+  "owner": "Arman",
+  "started_utc": "2026-11-30T09:26:21+00:00",
+  "git_commit": "b4eda97681875caa195fa5894b5e566da87e6daf",
+  "uncommitted_changes": true,
+  "python": "3.13.9",
+  "seed": 42
+}
