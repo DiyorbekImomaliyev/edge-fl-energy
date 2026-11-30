@@ -1,0 +1,2 @@
+num_clients,test_size_per_client,persistence_mae,persistence_rmse,persistence_mape,scaffold_mae,scaffold_rmse,scaffold_mape,scaffold_finetuned_mae,scaffold_finetuned_rmse,scaffold_finetuned_mape,scaffold_train_seconds,scaffold_payload_mib,seconds
+100,652,0.18042228528374235,0.33767721956517455,68.51302383639282,7.765703774124778,14.899992876229938,9915.901324386248,6.1211762317772465,8.949134359100718,7633.565482315419,300.22,20.659,352.0
