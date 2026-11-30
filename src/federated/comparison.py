@@ -16,8 +16,12 @@ Approaches, each scored on every client's own test set:
 - fedper:                      shared LSTM layers, and a last layer that each client keeps for itself
 
 The clustered approaches and the last two lines only run when a config lists them under `approaches`.
-Settings read from `federated`: `fedprox_mu` (default 0.01), `server_momentum` (FedAvgM, default 0.9)
-and `server_learning_rate` (FedAdam, default 0.01).
+Settings read from `federated`: `fedprox_mu` (default 0.01), `server_momentum` (FedAvgM, default 0.9),
+`server_learning_rate` (FedAdam, default 0.01) and `scaffold_learning_rate` (default 0.1).
+
+SCAFFOLD's local steps use plain SGD with `scaffold_learning_rate`; every other method uses Adam with
+`model.learning_rate`. SCAFFOLD's correction is a fixed shift of each gradient, and Adam rescales
+gradients, so with Adam the shift keeps pushing the weights and training blows up (measured).
 
 For every federated method the result also has `<method>_train_seconds` (time spent in the federated
 rounds on this machine) and `<method>_payload_mib` (weights sent down to and up from the clients over
@@ -165,10 +169,9 @@ def run_comparison(config: dict) -> dict:
             continue
         method_generator = torch.Generator().manual_seed(seed)
 
-        def method_train_fn(model, inputs, targets, epochs, generator=method_generator, **options):
-            train_epochs(
-                model, inputs, targets, epochs, model_cfg["learning_rate"], model_cfg["batch_size"], generator, **options
-            )
+        def method_train_fn(model, inputs, targets, epochs, generator=method_generator, learning_rate=None, **options):
+            rate = model_cfg["learning_rate"] if learning_rate is None else learning_rate
+            train_epochs(model, inputs, targets, epochs, rate, model_cfg["batch_size"], generator, **options)
 
         extra_train_fns[method] = method_train_fn
         model = copy.deepcopy(initial_model)
@@ -190,8 +193,19 @@ def run_comparison(config: dict) -> dict:
             )
         elif method == "scaffold":
 
+            # Local steps use plain SGD, as in the paper: the correction does not work with Adam.
+            sgd_rate = fed_cfg.get("scaffold_learning_rate", 0.1)
+
             def shifted_train_fn(model, inputs, targets, epochs, shift):
-                method_train_fn(model, inputs, targets, epochs, gradient_shift=[torch.as_tensor(part) for part in shift])
+                method_train_fn(
+                    model,
+                    inputs,
+                    targets,
+                    epochs,
+                    learning_rate=sgd_rate,
+                    optimiser_name="sgd",
+                    gradient_shift=[torch.as_tensor(part) for part in shift],
+                )
 
             run_scaffold(*setup, shifted_train_fn, mean_gradient, method_rng)
         else:

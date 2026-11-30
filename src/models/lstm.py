@@ -29,19 +29,25 @@ def train_epochs(
     proximal_mu: float = 0.0,
     head_only: bool = False,
     gradient_shift: list[torch.Tensor] | None = None,
+    optimiser_name: str = "adam",
 ) -> None:
-    """Train `model` in place with Adam and mean squared error.
+    """Train `model` in place with mean squared error, using Adam (default) or plain SGD.
 
     - `proximal_mu` above 0 adds the FedProx penalty (mu / 2) * ||weights - starting weights||^2
       to the loss, which keeps the model close to the weights it had when this call began.
     - `head_only` trains the last (linear) layer only and leaves the LSTM layers as they are.
     - `gradient_shift` (one tensor per model weight) is added to every batch gradient before the
       optimiser step. SCAFFOLD uses it to correct a client's drift away from the other clients.
+      Use it with `optimiser_name="sgd"`: Adam rescales every gradient, so a constant shift
+      keeps pushing the weights at full speed and training blows up.
     """
     x = torch.as_tensor(inputs, dtype=torch.float32)
     y = torch.as_tensor(targets, dtype=torch.float32)
     trained = list(model.head.parameters()) if head_only else list(model.parameters())
-    optimiser = torch.optim.Adam(trained, lr=learning_rate)
+    if optimiser_name not in ("adam", "sgd"):
+        raise ValueError(f"optimiser_name must be 'adam' or 'sgd', not '{optimiser_name}'")
+    optimiser_class = torch.optim.Adam if optimiser_name == "adam" else torch.optim.SGD
+    optimiser = optimiser_class(trained, lr=learning_rate)
     start_weights = [weight.detach().clone() for weight in trained] if proximal_mu > 0 else None
     loss_fn = nn.MSELoss()
     model.train()

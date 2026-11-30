@@ -269,3 +269,45 @@ def test_head_only_training_leaves_the_lstm_layers_unchanged():
     after = model.state_dict()
     assert all(torch.equal(before[name], after[name]) for name in before if name.startswith("lstm."))
     assert not torch.equal(before["head.weight"], after["head.weight"])
+
+
+def test_scaffold_gives_finite_scores_in_the_comparison():
+    pytest.importorskip("torch")
+    from src.pipeline import run
+
+    def scores(rounds: int) -> dict:
+        config = small_federated_config()
+        config["approaches"] = ["fedavg", "scaffold"]
+        config["federated"]["rounds"] = rounds
+        return run(config)
+
+    assert np.isfinite(scores(3)["scaffold_rmse"])
+
+
+def test_scaffold_with_zero_variates_is_fedavg_with_the_same_training():
+    torch = pytest.importorskip("torch")
+    from src.federated.fedavg import get_state, run_fedavg
+    from src.federated.strategies import run_scaffold
+    from src.models.lstm import LSTMForecaster, mean_gradient, train_epochs
+
+    rng = np.random.default_rng(0)
+    clients = {f"c{i}": {"x_train": rng.random((32, 6)), "y_train": rng.random(32)} for i in range(3)}
+    torch.manual_seed(0)
+    start = LSTMForecaster(hidden_size=4)
+
+    def sgd(generator):
+        def train(model, inputs, targets, epochs, shift=None):
+            options = {} if shift is None else {"gradient_shift": [torch.as_tensor(part) for part in shift]}
+            train_epochs(model, inputs, targets, epochs, 0.1, 16, generator, optimiser_name="sgd", **options)
+        return train
+
+    import copy
+    plain, corrected = copy.deepcopy(start), copy.deepcopy(start)
+    run_fedavg(plain, clients, 1, 2, 2, sgd(torch.Generator().manual_seed(1)), np.random.default_rng(1))
+    run_scaffold(corrected, clients, 1, 2, 2, sgd(torch.Generator().manual_seed(1)), mean_gradient, np.random.default_rng(1))
+    for name, value in get_state(plain).items():
+        assert get_state(corrected)[name] == pytest.approx(value, abs=1e-6)   # round 1: all variates are zero
+
+    run_fedavg(plain, clients, 2, 2, 2, sgd(torch.Generator().manual_seed(2)), np.random.default_rng(2))
+    run_scaffold(corrected, clients, 2, 2, 2, sgd(torch.Generator().manual_seed(2)), mean_gradient, np.random.default_rng(2))
+    assert any(not np.allclose(get_state(corrected)[name], value) for name, value in get_state(plain).items())

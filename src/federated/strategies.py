@@ -12,6 +12,7 @@
 - SCAFFOLD (Karimireddy et al. 2020): server and clients keep "control variates", estimates of
   the gradient over all clients and over one client. A client adds the difference to every
   local gradient, which cancels the pull towards its own data. It sends twice as much per round.
+  The local steps must be plain SGD (see src/federated/comparison.py).
 - FedPer (Arivazhagan et al. 2019): only the LSTM layers are shared and averaged. Each client
   keeps its own last (linear) layer and never sends it, so every client ends with a model
   that is partly its own.
@@ -140,11 +141,11 @@ def run_scaffold(
     batch gradient. `gradient_fn(model, inputs, targets)` returns the gradient over all of a
     client's samples, one tensor per model weight.
 
-    A chosen client first measures its gradient at the global model it received; that becomes
-    its new control variate (option I in the paper, which does not depend on the local optimiser).
-    It then trains with the shift (server variate - its own new variate). The server averages the
+    A chosen client trains with the shift (server variate - its own variate from the last time
+    it was chosen). Its new variate is its gradient at the global model it received (option I in
+    the paper, which does not depend on the local optimiser). The server averages the
     models as in FedAvg and moves its variate by (clients chosen / all clients) * the mean change
-    of the chosen clients' variates. All variates start at zero.
+    of the chosen clients' variates. All variates start at zero, so the first round is plain FedAvg.
     """
     names = sorted(clients)
     check_clients_per_round(names, clients_per_round)
@@ -162,7 +163,7 @@ def run_scaffold(
                 server_variate = [np.zeros_like(part.numpy()) for part in new_variate]
             old_variate = client_variates.get(name, [np.zeros_like(part) for part in server_variate])
             new_variate = [part.numpy() for part in new_variate]
-            shift = [server - own for server, own in zip(server_variate, new_variate)]
+            shift = [server - own for server, own in zip(server_variate, old_variate)]
             shifted_train_fn(local_model, data["x_train"], data["y_train"], local_epochs, shift)
             states.append(get_state(local_model))
             sizes.append(len(data["y_train"]))
