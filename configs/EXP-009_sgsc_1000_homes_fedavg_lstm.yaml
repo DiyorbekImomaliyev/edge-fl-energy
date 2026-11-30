@@ -1,0 +1,41 @@
+# EXP-002 settings on a ten times larger set of homes: 1,000 homes from the Smart-Grid Smart-City trial.
+# Only clients_per_round changes (100 instead of 10), so that the same share of homes trains in each round.
+# Prepare the data first: python scripts/prepare_sgsc.py --input data/raw/sgsc/cd_interval_reading.csv.7z
+experiment:
+  id: EXP-009
+  name: sgsc_1000_homes_fedavg_lstm
+  owner: Arman
+  description: >
+    Compares persistence, local-only, centralised, FedAvg and fine-tuned FedAvg on 1,000 Smart-Grid
+    Smart-City homes in New South Wales, Australia (September 2013 to February 2014, hourly), forecasting one hour ahead.
+
+seed: 42
+
+data:
+  source: csv
+  paths: null
+  path_glob: data/processed/sgsc/D004_sgsc_[0-9]*.csv   # one file per home, made by scripts/prepare_sgsc.py
+  target_column: load_kwh
+  test_fraction: 0.25        # the last quarter of the period (about mid-January to February)
+  lookback: 24               # past hours the model sees
+  horizon: 1                 # hours ahead to predict
+
+model:
+  type: lstm
+  hidden_size: 32
+  num_layers: 1
+  learning_rate: 0.005
+  batch_size: 64
+
+federated:
+  enabled: true
+  strategy: fedavg
+  num_clients: 1000           # not used for csv; the number of files decides
+  clients_per_round: 100     # 10% of the homes each round, the same share as in EXP-002 and EXP-005
+  rounds: 30
+  local_epochs: 5
+  finetune_epochs: 3
+
+baselines:
+  local_epochs: 20
+  central_epochs: 5
