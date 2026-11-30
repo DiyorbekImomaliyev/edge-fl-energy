@@ -1,0 +1,19 @@
+{
+  "num_clients": 100,
+  "test_size_per_client": 1086,
+  "persistence_mae": 0.3507154419889503,
+  "persistence_rmse": 0.6339687979241546,
+  "persistence_mape": 55.941286670933586,
+  "local_only_mae": 0.3390621813580872,
+  "local_only_rmse": 0.5608445962348434,
+  "local_only_mape": 58.60714618436687,
+  "centralised_mae": 0.32839256752618307,
+  "centralised_rmse": 0.5546069655670689,
+  "centralised_mape": 52.94875326148699,
+  "fedavg_mae": 0.37716871557569914,
+  "fedavg_rmse": 0.600507126132437,
+  "fedavg_mape": 69.76015277558601,
+  "fedavg_finetuned_mae": 0.323456199955591,
+  "fedavg_finetuned_rmse": 0.5399090715576866,
+  "fedavg_finetuned_mape": 55.311689185563075
+}
