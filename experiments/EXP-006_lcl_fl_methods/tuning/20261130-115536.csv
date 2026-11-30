@@ -1,0 +1,4 @@
+federated.scaffold_learning_rate,num_clients,test_size_per_client,scaffold_mae,scaffold_rmse,scaffold_mape,scaffold_finetuned_mae,scaffold_finetuned_rmse,scaffold_finetuned_mape,scaffold_train_seconds,scaffold_payload_mib,seconds
+0.03,100,652,0.20473095936004623,0.3135553242838845,113.47772923991116,0.20799276206708012,0.30482843578239793,123.86381795563018,453.46,20.659,531.3
+0.1,100,652,nan,nan,nan,nan,nan,nan,428.44,20.659,1513.3
+0.3,100,652,nan,nan,nan,nan,nan,nan,413.44,20.659,509.5

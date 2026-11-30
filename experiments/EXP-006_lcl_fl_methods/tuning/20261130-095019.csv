@@ -1,0 +1,3 @@
+federated.server_learning_rate,num_clients,test_size_per_client,fedadam_mae,fedadam_rmse,fedadam_mape,fedadam_train_seconds,fedadam_payload_mib,seconds
+0.1,100,652,0.24344792512933056,0.3220368194448915,170.0318061109282,154.35,10.329,156.0
+0.3,100,652,0.35019715562498793,0.45946887024078753,184.18245976859313,137.91,10.329,138.9

@@ -26,3 +26,27 @@ Circuit-level power for 25 homes in Austin, Texas, for 2018, every 15 minutes (P
 This writes one hourly file per household to `data/processed/pecan_austin/` (columns `time`, `load_kwh`) and a `D002_pecan_austin_summary.json`. Household use is `grid` + `solar`. The default period is April to September 2018. Homes with gaps longer than two hours are left out, which keeps 13 of the 25. Adding `--week-fill-hours 24` fills gaps of up to 24 hours from the week before and keeps 20 (used in EXP-004).
 
 The same page has 15-minute files for California (23 homes, one year each between 2014 and 2018), New York (25 homes, May to October 2019) and Puerto Rico (25 homes, September to November 2023). The script reads them with `--input`, `--start`, `--end`, `--out` and `--prefix`; for Puerto Rico add `--pattern "pr_realpower_*"`.
+
+## Ausgrid solar homes, Sydney (D003)
+
+Half-hourly electricity use for 300 homes with rooftop solar in and around Sydney, Australia, 1 July 2010 to 30 June 2013 (Ausgrid, Creative Commons Attribution 3.0 Australia). The data is open, so it may be shared with the team as long as Ausgrid is named as the source.
+
+1. Ausgrid took the files off its own website. Download the archive copy `Ausgrid_solar_home_data.zip` (57 MB) kept by Pierre Haessig at [pierreh.eu/downloads/Ausgrid_solar_home_data.zip](https://pierreh.eu/downloads/Ausgrid_solar_home_data.zip) (linked from [github.com/pierre-haessig/ausgrid-solar-data](https://github.com/pierre-haessig/ausgrid-solar-data)) and unpack it into `data/raw/ausgrid/`.
+2. Run `python scripts/prepare_ausgrid.py --input data/raw/ausgrid`.
+
+This writes one hourly file per household to `data/processed/ausgrid/` (columns `time`, `load_kwh`) and a `D003_ausgrid_summary.json`. Household use is general consumption (`GC`) plus controlled load (`CL`, mostly off-peak water heaters); solar generation (`GG`) is metered separately and is not used. The defaults are 100 homes chosen with seed 42, 1 September 2010 to 28 February 2011 (southern spring and summer). All 300 homes are complete for that period. `--homes 0` keeps all 300.
+
+Check: the prepared 2010-2011 year gives a mean of 6,980 kWh and a median of 6,362 kWh per home, the same as the figures in Ausgrid's notes.
+
+## Smart-Grid Smart-City customer trial (D004)
+
+Half-hourly smart meter readings for 13,735 homes in New South Wales, Australia (Sydney, Newcastle and nearby), late 2011 to February 2014 (Australian Government, Creative Commons Attribution 3.0 Australia). This is the largest dataset we have: open, and about a hundred times more homes than London's 100.
+
+1. Download `Electricity Use Interval Reading` (a 1.7 GB 7-Zip file) from [data.gov.au](https://data.gov.au/data/dataset/smart-grid-smart-city-customer-trial-data) and save it as `data/raw/sgsc/cd_interval_reading.csv.7z`. Do not unpack it: the CSV inside is 17.7 GB, and the script reads it as a stream. The same page has the household table (climate zone, dwelling type, air conditioning and more) and the data dictionary.
+2. Install the `7zz` command (macOS: `brew install sevenzip`).
+3. Optional: `python scripts/prepare_sgsc.py --input data/raw/sgsc/cd_interval_reading.csv.7z --coverage` counts the readings of every home in every month (about 5 minutes) and saves the table, so you can choose another period.
+4. Run `python scripts/prepare_sgsc.py --input data/raw/sgsc/cd_interval_reading.csv.7z` (about 5 minutes).
+
+This writes one hourly file per household to `data/processed/sgsc/` (columns `time`, `load_kwh`) and a `D004_sgsc_summary.json`. Household use is general supply plus controlled load; the generation columns are not used. The defaults are 1,000 homes chosen with seed 42, 1 September 2013 to 28 February 2014 (southern spring and summer, the months with the most homes). For that period 13,353 homes have readings and 11,482 are complete; 1,726 have gaps longer than two hours and 145 are zero in more than half of the hours. `--homes 0` writes all complete homes.
+
+The data dictionary does not say whether a reading's time is the start or the end of its half hour. The times are used as written.
