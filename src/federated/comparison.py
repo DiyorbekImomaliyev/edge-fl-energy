@@ -10,11 +10,23 @@ Approaches, each scored on every client's own test set:
                                group continues FedAvg on its own (needs `federated.clustering`)
 - fedavg_clustered_finetuned:  the group's model, then a few local epochs on each client
 
-The two clustered approaches only run when a config lists them under `approaches`.
+- fedprox, fedavgm, fedadam, scaffold:  other ways to train the one shared model (see
+                               src/federated/strategies.py). Each also has a `_finetuned` form,
+                               for example `fedprox_finetuned`.
+- fedper:                      shared LSTM layers, and a last layer that each client keeps for itself
+
+The clustered approaches and the last two lines only run when a config lists them under `approaches`.
+Settings read from `federated`: `fedprox_mu` (default 0.01), `server_momentum` (FedAvgM, default 0.9)
+and `server_learning_rate` (FedAdam, default 0.01).
+
+For every federated method the result also has `<method>_train_seconds` (time spent in the federated
+rounds on this machine) and `<method>_payload_mib` (weights sent down to and up from the clients over
+all rounds, as 32-bit numbers, in MiB; nothing is really sent in this simulation).
 
 A config can list fewer approaches under `approaches` to save time, for example while tuning.
 """
 import copy
+import time
 
 import numpy as np
 import torch
@@ -25,10 +37,13 @@ from src.data.windows import MinMaxScaler, split_windows
 from src.evaluation.metrics import mae, mape, rmse
 from src.federated.clustering import run_clustered_fedavg
 from src.federated.fedavg import run_fedavg
-from src.models.lstm import LSTMForecaster, predict, train_epochs
+from src.federated.strategies import HEAD_PREFIX, personal_model, run_fedadam, run_fedavgm, run_fedper, run_scaffold
+from src.models.lstm import LSTMForecaster, mean_gradient, predict, train_epochs
 
 APPROACHES = ("persistence", "local_only", "centralised", "fedavg", "fedavg_finetuned")
 CLUSTERED_APPROACHES = ("fedavg_clustered", "fedavg_clustered_finetuned")
+EXTRA_METHODS = ("fedprox", "fedavgm", "fedadam", "scaffold")   # each trains one shared model
+EXTRA_APPROACHES = (*EXTRA_METHODS, *(f"{method}_finetuned" for method in EXTRA_METHODS), "fedper")
 
 
 def evaluation_split(data_cfg: dict, length: int) -> tuple[int, float]:
@@ -82,7 +97,7 @@ def run_comparison(config: dict) -> dict:
     if fed_cfg.get("strategy", "fedavg") != "fedavg":
         raise NotImplementedError(f"Strategy '{fed_cfg['strategy']}' is not available. Only fedavg is implemented.")
     approaches = tuple(config.get("approaches") or APPROACHES)
-    unknown = set(approaches) - set(APPROACHES) - set(CLUSTERED_APPROACHES)
+    unknown = set(approaches) - set(APPROACHES) - set(CLUSTERED_APPROACHES) - set(EXTRA_APPROACHES)
     if unknown:
         raise ValueError(f"Unknown approaches: {sorted(unknown)}")
 
@@ -100,12 +115,15 @@ def run_comparison(config: dict) -> dict:
     input_size = 1 + (CALENDAR_FEATURES if config["data"].get("calendar_features") else 0)
     initial_model = LSTMForecaster(model_cfg["hidden_size"], model_cfg["num_layers"], input_size)
 
+    train_seconds = {}
     global_model = None
     if "fedavg" in approaches or "fedavg_finetuned" in approaches:
         global_model = copy.deepcopy(initial_model)
+        started = time.perf_counter()
         run_fedavg(
             global_model, clients, fed_cfg["rounds"], fed_cfg["clients_per_round"], fed_cfg["local_epochs"], train_fn, rng
         )
+        train_seconds["fedavg"] = time.perf_counter() - started
 
     central_model = None
     if "centralised" in approaches:
@@ -138,6 +156,50 @@ def run_comparison(config: dict) -> dict:
             cluster_cfg["num_clusters"],
         )
 
+    # The other federated methods. Each has its own random streams, started from the same seed, so
+    # adding one does not change the other approaches' numbers and all pick the same clients per round.
+    extra_models, extra_train_fns = {}, {}
+    fedper_model, fedper_heads = None, {}
+    for method in (*EXTRA_METHODS, "fedper"):
+        if method not in approaches and f"{method}_finetuned" not in approaches:
+            continue
+        method_generator = torch.Generator().manual_seed(seed)
+
+        def method_train_fn(model, inputs, targets, epochs, generator=method_generator, **options):
+            train_epochs(
+                model, inputs, targets, epochs, model_cfg["learning_rate"], model_cfg["batch_size"], generator, **options
+            )
+
+        extra_train_fns[method] = method_train_fn
+        model = copy.deepcopy(initial_model)
+        setup = (model, clients, fed_cfg["rounds"], fed_cfg["clients_per_round"], fed_cfg["local_epochs"])
+        method_rng = np.random.default_rng(seed)
+        started = time.perf_counter()
+        if method == "fedprox":
+            mu = fed_cfg.get("fedprox_mu", 0.01)
+
+            def prox_train_fn(model, inputs, targets, epochs):
+                method_train_fn(model, inputs, targets, epochs, proximal_mu=mu)
+
+            run_fedavg(*setup, prox_train_fn, method_rng)
+        elif method == "fedavgm":
+            run_fedavgm(*setup, method_train_fn, method_rng, momentum=fed_cfg.get("server_momentum", 0.9))
+        elif method == "fedadam":
+            run_fedadam(
+                *setup, method_train_fn, method_rng, server_learning_rate=fed_cfg.get("server_learning_rate", 0.01)
+            )
+        elif method == "scaffold":
+
+            def shifted_train_fn(model, inputs, targets, epochs, shift):
+                method_train_fn(model, inputs, targets, epochs, gradient_shift=[torch.as_tensor(part) for part in shift])
+
+            run_scaffold(*setup, shifted_train_fn, mean_gradient, method_rng)
+        else:
+            fedper_heads = run_fedper(*setup, method_train_fn, method_rng)
+            fedper_model = model
+        train_seconds[method] = time.perf_counter() - started
+        extra_models[method] = model
+
     scores = {approach: {"mae": [], "rmse": [], "mape": []} for approach in approaches}
     for name in names:
         data = clients[name]
@@ -168,6 +230,22 @@ def run_comparison(config: dict) -> dict:
             cluster_train_fn(tuned_cluster_model, data["x_train"], data["y_train"], fed_cfg["finetune_epochs"])
             predictions["fedavg_clustered_finetuned"] = forecast(tuned_cluster_model)
 
+        for method in EXTRA_METHODS:
+            if method in approaches:
+                predictions[method] = forecast(extra_models[method])
+            if f"{method}_finetuned" in approaches:
+                tuned_extra_model = copy.deepcopy(extra_models[method])
+                extra_train_fns[method](tuned_extra_model, data["x_train"], data["y_train"], fed_cfg["finetune_epochs"])
+                predictions[f"{method}_finetuned"] = forecast(tuned_extra_model)
+        if "fedper" in approaches:
+            # Shared LSTM layers stay fixed; the client's own last layer gets a few more epochs,
+            # so a client that was never chosen in a round also has a trained last layer.
+            own_model = personal_model(fedper_model, fedper_heads[name])
+            extra_train_fns["fedper"](
+                own_model, data["x_train"], data["y_train"], fed_cfg["finetune_epochs"], head_only=True
+            )
+            predictions["fedper"] = forecast(own_model)
+
         for approach, predicted in predictions.items():
             scores[approach]["mae"].append(mae(truth, predicted))
             scores[approach]["rmse"].append(rmse(truth, predicted))
@@ -177,6 +255,14 @@ def run_comparison(config: dict) -> dict:
     for approach in approaches:
         for metric, values in scores[approach].items():
             metrics[f"{approach}_{metric}"] = float(np.mean(values))
+    weights = {name: tensor.numel() for name, tensor in initial_model.state_dict().items()}
+    per_client_round = {method: 2 * sum(weights.values()) for method in ("fedavg", "fedprox", "fedavgm", "fedadam")}
+    per_client_round["scaffold"] = 4 * sum(weights.values())   # the model and a control variate, each way
+    per_client_round["fedper"] = 2 * sum(count for name, count in weights.items() if not name.startswith(HEAD_PREFIX))
+    for method, seconds in train_seconds.items():
+        sent = per_client_round[method] * fed_cfg["rounds"] * fed_cfg["clients_per_round"]
+        metrics[f"{method}_train_seconds"] = round(seconds, 2)
+        metrics[f"{method}_payload_mib"] = round(sent * 4 / 2**20, 3)
     if cluster_of:
         sizes = np.bincount(list(cluster_of.values()))
         metrics["cluster_sizes"] = "/".join(str(int(size)) for size in sizes)
