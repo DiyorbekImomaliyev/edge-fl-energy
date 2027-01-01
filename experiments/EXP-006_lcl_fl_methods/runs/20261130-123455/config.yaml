@@ -1,0 +1,42 @@
+experiment:
+  id: EXP-006
+  name: lcl_fl_methods
+  owner: Arman
+  description: 'Compares FedAvg with FedProx, FedAvgM, FedAdam, SCAFFOLD and FedPer
+    (and the baselines) on 100 Low Carbon London homes (flat-rate tariff, January
+    to June 2013, hourly), forecasting one hour ahead.
+
+    '
+seed: 43
+data:
+  source: csv
+  paths: null
+  path_glob: data/processed/lcl/D001_lcl_MAC*.csv
+  target_column: load_kwh
+  test_fraction: 0.25
+  lookback: 24
+  horizon: 1
+model:
+  type: lstm
+  hidden_size: 32
+  num_layers: 1
+  learning_rate: 0.005
+  batch_size: 64
+federated:
+  enabled: true
+  strategy: fedavg
+  num_clients: 100
+  clients_per_round: 10
+  rounds: 30
+  local_epochs: 5
+  finetune_epochs: 3
+  fedprox_mu: 0.0001
+  server_momentum: 0.5
+  server_learning_rate: 0.03
+  scaffold_learning_rate: 0.03
+baselines:
+  local_epochs: 20
+  central_epochs: 5
+approaches:
+- scaffold
+- scaffold_finetuned

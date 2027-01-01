@@ -1,0 +1,3 @@
+federated.server_momentum,num_clients,test_size_per_client,fedavgm_mae,fedavgm_rmse,fedavgm_mape,fedavgm_train_seconds,fedavgm_payload_mib,seconds
+0.5,100,652,0.16988477501444652,0.2831098937192825,84.10334068671091,163.01,10.329,164.9
+0.9,100,652,0.20489273809165237,0.2985176823270948,119.6916719909391,141.03,10.329,142.0

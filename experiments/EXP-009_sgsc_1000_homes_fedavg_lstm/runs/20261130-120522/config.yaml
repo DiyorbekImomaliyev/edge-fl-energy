@@ -1,0 +1,35 @@
+experiment:
+  id: EXP-009
+  name: sgsc_1000_homes_fedavg_lstm
+  owner: Arman
+  description: 'Compares persistence, local-only, centralised, FedAvg and fine-tuned
+    FedAvg on 1,000 Smart-Grid Smart-City homes in New South Wales, Australia (September
+    2013 to February 2014, hourly), forecasting one hour ahead.
+
+    '
+seed: 42
+data:
+  source: csv
+  paths: null
+  path_glob: data/processed/sgsc/D004_sgsc_[0-9]*.csv
+  target_column: load_kwh
+  test_fraction: 0.25
+  lookback: 24
+  horizon: 1
+model:
+  type: lstm
+  hidden_size: 32
+  num_layers: 1
+  learning_rate: 0.005
+  batch_size: 64
+federated:
+  enabled: true
+  strategy: fedavg
+  num_clients: 1000
+  clients_per_round: 100
+  rounds: 30
+  local_epochs: 5
+  finetune_epochs: 3
+baselines:
+  local_epochs: 20
+  central_epochs: 5

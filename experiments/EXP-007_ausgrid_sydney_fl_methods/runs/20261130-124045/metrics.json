@@ -1,0 +1,12 @@
+{
+  "num_clients": 100,
+  "test_size_per_client": 1086,
+  "scaffold_mae": 0.7999701112627501,
+  "scaffold_rmse": 0.934730715229962,
+  "scaffold_mape": 233.50883150805956,
+  "scaffold_finetuned_mae": 0.41541716381200994,
+  "scaffold_finetuned_rmse": 0.6398235054792627,
+  "scaffold_finetuned_mape": 83.557305684282,
+  "scaffold_train_seconds": 288.5,
+  "scaffold_payload_mib": 20.659
+}

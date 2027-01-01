@@ -1,0 +1,62 @@
+# Six federated methods side by side on 100 Sydney homes (the homes and period of EXP-005).
+# Everything except the four new settings under `federated` is unchanged from EXP-005.
+# The four new settings were chosen on the London validation period (experiments/EXP-006_lcl_fl_methods/tuning).
+experiment:
+  id: EXP-007
+  name: ausgrid_sydney_fl_methods
+  owner: Arman
+  description: >
+    Compares FedAvg with FedProx, FedAvgM, FedAdam, SCAFFOLD and FedPer (and the baselines) on 100 Ausgrid solar homes in
+    and around Sydney, Australia (September 2010 to February 2011, hourly), forecasting one hour ahead.
+
+seed: 42
+
+data:
+  source: csv
+  paths: null
+  path_glob: data/processed/ausgrid/D003_ausgrid_*.csv   # one file per home, made by scripts/prepare_ausgrid.py
+  target_column: load_kwh
+  test_fraction: 0.25        # the last quarter of the period (about mid-January to February)
+  lookback: 24               # past hours the model sees
+  horizon: 1                 # hours ahead to predict
+
+model:
+  type: lstm
+  hidden_size: 32
+  num_layers: 1
+  learning_rate: 0.005
+  batch_size: 64
+
+federated:
+  enabled: true
+  strategy: fedavg
+  num_clients: 100           # not used for csv; the number of files decides
+  clients_per_round: 10
+  rounds: 30
+  local_epochs: 5
+  finetune_epochs: 3
+  fedprox_mu: 0.0001         # FedProx: strength of the pull towards the global model
+  server_momentum: 0.5       # FedAvgM: how much of the earlier rounds' direction the server keeps
+  server_learning_rate: 0.03 # FedAdam: step size of the server
+  scaffold_learning_rate: 0.03   # SCAFFOLD: step size of its local SGD steps (the other methods use Adam)
+
+baselines:
+  local_epochs: 20
+  central_epochs: 5
+
+# Which approaches to run. The last lines are the other federated methods (src/federated/strategies.py).
+approaches:
+  - persistence
+  - local_only
+  - centralised
+  - fedavg
+  - fedavg_finetuned
+  - fedprox
+  - fedprox_finetuned
+  - fedavgm
+  - fedavgm_finetuned
+  - fedadam
+  - fedadam_finetuned
+  - scaffold
+  - scaffold_finetuned
+  - fedper
